@@ -165,7 +165,7 @@ func (_device *SnmpDevice) Connect() (err error) {
 		return
 	}
 	fmt.Printf("socket for %s (%s) ready to request\n", _device.Name, _device.Address)
-	_device.Ready = true // Считаем сокет рабочим. Поскольку UDP, об ошибках узнаем только при запросе.
+	_device.Ready = true // пїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅ. пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ UDP, пїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅ.
 	// defer _device.Server.Conn.Close()
 	return
 }
@@ -173,7 +173,7 @@ func (_device *SnmpDevice) Connect() (err error) {
 func (_device *SnmpDevice) Handler(_commander *MqttCommander) {
 	for {
 		time.Sleep(time.Duration(_device.PollInterval) * time.Millisecond)
-		// Проверяем состояние соединения. Если не подключено, пробуем подключиться.
+		// пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ. пїЅпїЅпїЅпїЅ пїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ, пїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ.
 		if !_device.Ready {
 			err := _device.Connect()
 			if err != nil {
@@ -182,7 +182,7 @@ func (_device *SnmpDevice) Handler(_commander *MqttCommander) {
 			}
 		}
 
-		// Теперь - полезная работа. Запрашиваем данные.
+		// пїЅпїЅпїЅпїЅпїЅпїЅ - пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅ. пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅ.
 
 		var oids []string
 		// var oidNames = make(map[string]string)
@@ -235,7 +235,7 @@ func (_device *SnmpDevice) Handler(_commander *MqttCommander) {
 			}
 		}
 
-		// Теперь пакуем к отправке пакет json
+		// пїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅ пїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅ json
 		var jsonPayload string = "{" + strings.Join(jsonChannels, ",") + "}"
 
 		// fmt.Printf("sending payload: %s", jsonPayload)
@@ -357,7 +357,7 @@ func main() {
 		if device, err := NewSnmpDevice(&deviceConfig); err != nil {
 			fmt.Printf("Device %s configuration error: %s\n", deviceConfig.Name, err)
 		} else {
-			// Создан новый объкт device
+			// пїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅ device
 			go device.Handler(commander)
 			Devices = append(Devices, device)
 		}
