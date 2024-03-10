@@ -165,7 +165,7 @@ func (_device *SnmpDevice) Connect() (err error) {
 		return
 	}
 	fmt.Printf("socket for %s (%s) ready to request\n", _device.Name, _device.Address)
-	_device.Ready = true // ������� ����� �������. ��������� UDP, �� ������� ������ ������ ��� �������.
+	_device.Ready = true // Считаем сокет рабочим. Поскольку UDP, об ошибках узнаем только при запросе.
 	// defer _device.Server.Conn.Close()
 	return
 }
@@ -173,7 +173,7 @@ func (_device *SnmpDevice) Connect() (err error) {
 func (_device *SnmpDevice) Handler(_commander *MqttCommander) {
 	for {
 		time.Sleep(time.Duration(_device.PollInterval) * time.Millisecond)
-		// ��������� ��������� ����������. ���� �� ����������, ������� ������������.
+		// Проверяем состояние соединения. Если не подключено, пробуем подключиться.
 		if !_device.Ready {
 			err := _device.Connect()
 			if err != nil {
@@ -182,7 +182,7 @@ func (_device *SnmpDevice) Handler(_commander *MqttCommander) {
 			}
 		}
 
-		// ������ - �������� ������. ����������� ������.
+		// Теперь - полезная работа. Запрашиваем данные.
 
 		var oids []string
 		// var oidNames = make(map[string]string)
@@ -235,7 +235,7 @@ func (_device *SnmpDevice) Handler(_commander *MqttCommander) {
 			}
 		}
 
-		// ������ ������ � �������� ����� json
+		// Теперь пакуем к отправке пакет json
 		var jsonPayload string = "{" + strings.Join(jsonChannels, ",") + "}"
 
 		// fmt.Printf("sending payload: %s", jsonPayload)
@@ -357,7 +357,7 @@ func main() {
 		if device, err := NewSnmpDevice(&deviceConfig); err != nil {
 			fmt.Printf("Device %s configuration error: %s\n", deviceConfig.Name, err)
 		} else {
-			// ������ ����� ����� device
+			// Создан новый объкт device
 			go device.Handler(commander)
 			Devices = append(Devices, device)
 		}
