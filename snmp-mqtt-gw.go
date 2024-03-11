@@ -19,6 +19,7 @@ import (
 const (
 	MCORE_SMG_VER             string = "0.1.0"
 	MCORE_MQTT_CHANNEL_BUFFER int    = 10
+	MCORE_SNMP_MAX_RETRIES    int    = 3
 )
 
 type DeviceChannelConfiguration struct {
@@ -136,8 +137,12 @@ func NewSnmpDevice(_conf *DeviceConfiguration) (device *SnmpDevice, err error) {
 		Community: device.Community,
 		Version:   version[device.SnmpVersion],
 		Timeout:   time.Duration(device.SnmpTimeout) * time.Second,
+		Retries:   MCORE_SNMP_MAX_RETRIES,
 		Logger:    gosnmp.NewLogger(log.New(os.Stdout, "", 0)),
+		// MaxRepetitions: 10,
 	}
+	// device.Server.AppOpts = make(map[string]interface{})
+	// device.Server.AppOpts["c"] = true
 	device.Server.OnSent = func(gs *gosnmp.GoSNMP) {
 		device.sent = time.Now()
 	}
