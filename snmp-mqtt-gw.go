@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"os/signal"
 	"strings"
@@ -16,7 +17,7 @@ import (
 )
 
 const (
-	MCORE_SMG_VER             string = "0.0.1"
+	MCORE_SMG_VER             string = "0.1.0"
 	MCORE_MQTT_CHANNEL_BUFFER int    = 10
 )
 
@@ -90,12 +91,12 @@ type SnmpChannelMessage struct {
 func ReadConfiguration(_confName string) (conf *Confiruration, err error) {
 	var r io.Reader
 	if r, err = os.Open(_confName); err != nil {
-		fmt.Printf("can't open config file %s: %s", _confName, err)
+		fmt.Fprintf(os.Stderr, "can't open config file %s: %s", _confName, err)
 		os.Exit(6) // EXIT_NOTCONFIGURED, see https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html#Process_Exit_Codes
 	}
 	conf = &Confiruration{}
 	if err = json.NewDecoder(r).Decode(conf); err != nil {
-		fmt.Printf("cannot parse config file %s: %s", _confName, err)
+		fmt.Fprintf(os.Stderr, "cannot parse config file %s: %s", _confName, err)
 		os.Exit(6) // EXIT_NOTCONFIGURED
 	}
 
@@ -120,7 +121,7 @@ func NewSnmpDevice(_conf *DeviceConfiguration) (device *SnmpDevice, err error) {
 			Scale: _chanConf.Scale,
 		}
 		device.Channels = append(device.Channels, *channel)
-		fmt.Printf("\t% d) %s (%.3f)\n", i+1, channel.Name, channel.Scale)
+		fmt.Fprintf(os.Stdout, "\t% d) %s (%.3f)\n", i+1, channel.Name, channel.Scale)
 	}
 
 	version := map[string]gosnmp.SnmpVersion{
@@ -135,7 +136,7 @@ func NewSnmpDevice(_conf *DeviceConfiguration) (device *SnmpDevice, err error) {
 		Community: device.Community,
 		Version:   version[device.SnmpVersion],
 		Timeout:   time.Duration(device.SnmpTimeout) * time.Second,
-		// Logger:    gosnmp.NewLogger(log.New(os.Stdout, "", 0)),
+		Logger:    gosnmp.NewLogger(log.New(os.Stdout, "", 0)),
 	}
 	device.Server.OnSent = func(gs *gosnmp.GoSNMP) {
 		device.sent = time.Now()
@@ -161,10 +162,10 @@ func (_device *SnmpDevice) GetChannelByOid(_oid string) (channel *DeviceChannel,
 func (_device *SnmpDevice) Connect() (err error) {
 	err = _device.Server.Connect()
 	if err != nil {
-		fmt.Printf("could not connect to %s (%s). err: %v\n", _device.Name, _device.Address, err)
+		fmt.Fprintf(os.Stderr, "could not connect to %s (%s). err: %v\n", _device.Name, _device.Address, err)
 		return
 	}
-	fmt.Printf("socket for %s (%s) ready to request\n", _device.Name, _device.Address)
+	fmt.Fprintf(os.Stdout, "socket for %s (%s) ready to request\n", _device.Name, _device.Address)
 	_device.Ready = true // Считаем сокет рабочим. Поскольку UDP, об ошибках узнаем только при запросе.
 	// defer _device.Server.Conn.Close()
 	return
@@ -172,12 +173,12 @@ func (_device *SnmpDevice) Connect() (err error) {
 
 func (_device *SnmpDevice) Handler(_commander *MqttCommander) {
 	for {
-		time.Sleep(time.Duration(_device.PollInterval) * time.Millisecond)
 		// Проверяем состояние соединения. Если не подключено, пробуем подключиться.
 		if !_device.Ready {
 			err := _device.Connect()
 			if err != nil {
-				fmt.Printf("next attempt to connect to %s after %d secs. err: %s\n", _device.Name, _device.SnmpTimeout, err)
+				fmt.Fprintf(os.Stdout, "next attempt to connect to %s after %d secs. err: %s\n", _device.Name, _device.SnmpTimeout, err)
+				time.Sleep(time.Duration(_device.PollInterval) * time.Millisecond)
 				continue
 			}
 		}
@@ -194,7 +195,8 @@ func (_device *SnmpDevice) Handler(_commander *MqttCommander) {
 		result, err2 := _device.Server.Get(oids) // Get() accepts up to g.MAX_OIDS
 
 		if err2 != nil {
-			fmt.Printf("Get() for device %s err: %v", _device.Name, err2)
+			fmt.Fprintf(os.Stderr, "device %s Get() err: %v\n", _device.Name, err2)
+			time.Sleep(time.Duration(_device.PollInterval) * time.Millisecond)
 			continue
 		}
 
@@ -203,24 +205,24 @@ func (_device *SnmpDevice) Handler(_commander *MqttCommander) {
 		for _, variable := range result.Variables {
 			channel, err := _device.GetChannelByOid(variable.Name)
 			if err != nil {
-				fmt.Printf("oid %s excluded. err %s\n", variable.Name, err)
+				fmt.Fprintf(os.Stderr, "oid %s excluded. err %s\n", variable.Name, err)
 				continue
 			}
-			// fmt.Sprintf("%s", channel.Name)
+			// log.Sprintf("%s", channel.Name)
 			channel.Variable = &variable
 
 			// the Value of each variable returned by Get() implements
 			// interface{}. You could do a type switch...
 			switch variable.Type {
 			case gosnmp.OctetString:
-				// fmt.Printf("string: %s\n", string(variable.Value.([]byte)))
+				// fmt.Fprintf(os.Stdout,"string: %s\n", string(variable.Value.([]byte)))
 				var s string = fmt.Sprintf("\"%s\" : \"%s\"", channel.Name, string(variable.Value.([]byte)))
 				jsonChannels = append(jsonChannels, s)
 			default:
 				// ... or often you're just interested in numeric values.
 				// ToBigInt() will return the Value as a BigInt, for plugging
 				// into your calculations.
-				// fmt.Printf("number: %d\n", gosnmp.ToBigInt(variable.Value))
+				// fmt.Fprintf(os.Stdout,"number: %d\n", gosnmp.ToBigInt(variable.Value))
 				var strChannel string
 				value := gosnmp.ToBigInt(variable.Value)
 				if channel.Scale != 0 {
@@ -238,14 +240,15 @@ func (_device *SnmpDevice) Handler(_commander *MqttCommander) {
 		// Теперь пакуем к отправке пакет json
 		var jsonPayload string = "{" + strings.Join(jsonChannels, ",") + "}"
 
-		// fmt.Printf("sending payload: %s", jsonPayload)
+		// fmt.Fprintf(os.Stdout,"sending payload: %s", jsonPayload)
 		var topic string = _device.Name
 		var mqttMessage SnmpChannelMessage = SnmpChannelMessage{
 			Msg:   jsonPayload,
 			Topic: topic,
 		}
-		fmt.Printf("device %s request is done in %s\n", _device.Name, _device.latency)
+		fmt.Fprintf(os.Stdout, "device %s request is done in %s\n", _device.Name, _device.latency)
 		_commander.MsgQueue <- &mqttMessage
+		time.Sleep(time.Duration(_device.PollInterval) * time.Millisecond)
 
 	}
 }
@@ -260,16 +263,16 @@ type MqttCommander struct {
 func NewMqttCommander(_conf *MqttConfiguration) (_commander *MqttCommander, err error) {
 
 	var messagePubHandler mqtt.MessageHandler = func(client mqtt.Client, msg mqtt.Message) {
-		fmt.Printf("received message: %s from topic: %s\n", msg.Payload(), msg.Topic())
+		fmt.Fprintf(os.Stdout, "received message: %s from topic: %s\n", msg.Payload(), msg.Topic())
 	}
 
 	opts := mqtt.NewClientOptions()
 	opts.OnConnect = func(client mqtt.Client) {
-		fmt.Printf("connected to broker\n")
+		fmt.Fprintf(os.Stdout, "connected to broker\n")
 		// _commander.Ready = true
 	}
 	opts.OnConnectionLost = func(client mqtt.Client, err error) {
-		fmt.Printf("connection to brocker is lost: %s", err)
+		fmt.Fprintf(os.Stderr, "lost connection to broker: %s\n", err)
 		_commander.Ready = false
 	}
 	opts.AutoReconnect = true
@@ -278,15 +281,15 @@ func NewMqttCommander(_conf *MqttConfiguration) (_commander *MqttCommander, err 
 	opts.AddBroker(_conf.Server)
 
 	if _conf.User != "" {
-		fmt.Printf("\tuser:\t%s\n", _conf.User)
+		fmt.Fprintf(os.Stdout, "\tuser:\t%s\n", _conf.User)
 		opts.SetUsername(_conf.User)
 	}
 	if _conf.Password != "" {
-		fmt.Printf("\tpassword:\t%s\n", _conf.Password)
+		fmt.Fprintf(os.Stdout, "\tpassword:\t%s\n", _conf.Password)
 		opts.SetPassword(_conf.Password)
 	}
 	if _conf.ClientID != "" {
-		fmt.Printf("\tclient_id:\t%s\n", _conf.ClientID)
+		fmt.Fprintf(os.Stdout, "\tclient_id:\t%s\n", _conf.ClientID)
 		opts.SetClientID(_conf.ClientID)
 	}
 
@@ -303,7 +306,7 @@ func NewMqttCommander(_conf *MqttConfiguration) (_commander *MqttCommander, err 
 		Ready:      true,
 	}
 
-	fmt.Printf("MQTT Client %s started\n", _conf.Server)
+	fmt.Fprintf(os.Stdout, "mqtt client %s is ready\n", _conf.Server)
 	return
 }
 
@@ -315,9 +318,9 @@ func (_comm *MqttCommander) MessagesQueueHandler() {
 			go func() {
 				_ = token.Wait() // Can also use '<-t.Done()' in releases > 1.2.0
 				if token.Error() != nil {
-					fmt.Printf("failed to send to %s: %s\n", topic, token.Error())
+					fmt.Fprintf(os.Stderr, "failed to send to %s: %s\n", topic, token.Error())
 				} else {
-					fmt.Printf("sent to %s ok\n", topic)
+					fmt.Fprintf(os.Stdout, "sent to %s ok\n", topic)
 				}
 			}()
 		}
@@ -330,32 +333,39 @@ func main() {
 	done := make(chan bool, 1)
 	go func() {
 		sig := <-sigs
-		fmt.Printf("catched signal %s. exiting by done procedure.\n", sig)
+		fmt.Fprintf(os.Stderr, "catched signal %s. exiting by done procedure.\n", sig)
 		done <- true
 	}()
 
-	fmt.Println("MCORE presents SNMP-MQTT-GW ver.", MCORE_SMG_VER)
+	fmt.Fprintln(os.Stdout, "MCORE presents SNMP-MQTT-GW ver.", MCORE_SMG_VER)
 	// mqtt.DEBUG = log.New(os.Stderr, "DEBUG    ", log.Ltime)
 
-	configFile := flag.String("config", "snmp-mqtt-gw-config.json", "Config file location")
+	configFile := flag.String("config", "config.json", "Config file location")
 	debug := flag.Bool("debug", false, "Enable debugging")
-	if *debug {
-		fmt.Println("Debug ENABLED")
+	flag.Usage = func() {
+		fmt.Fprintf(os.Stderr, "Daemon params:\n")
+		flag.PrintDefaults()
 	}
 	flag.Parse()
+
+	if *debug {
+		fmt.Fprintln(os.Stdout, "Debug ENABLED")
+	}
+
+	fmt.Fprintf(os.Stdout, "Running with:\n\tConfiguration:\t%s\n\tDebug:\t%t\n", *configFile, *debug)
 
 	configuration, _ := ReadConfiguration(*configFile)
 
 	commander, err := NewMqttCommander(&configuration.Mqtt)
 	if err != nil {
-		fmt.Printf("can't create new commander on server %s: %s\n", configuration.Mqtt.Server, err)
+		fmt.Fprintf(os.Stderr, "can't create new commander on server %s: %s\n", configuration.Mqtt.Server, err)
 		os.Exit(6) // EXIT_NOTCONFIGURED, see https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html#Process_Exit_Codes
 	}
 
 	for _, deviceConfig := range configuration.Devices {
-		fmt.Printf("configuring device %s...\n", deviceConfig.Name)
+		fmt.Fprintf(os.Stdout, "configuring device %s...\n", deviceConfig.Name)
 		if device, err := NewSnmpDevice(&deviceConfig); err != nil {
-			fmt.Printf("Device %s configuration error: %s\n", deviceConfig.Name, err)
+			fmt.Fprintf(os.Stderr, "Device %s configuration error: %s\n", deviceConfig.Name, err)
 		} else {
 			// Создан новый объкт device
 			go device.Handler(commander)
@@ -364,6 +374,6 @@ func main() {
 	}
 
 	go commander.MessagesQueueHandler()
-	fmt.Printf("Running loops untill something kills us!\n\n")
+	fmt.Fprintf(os.Stdout, "running loops until something kills us!\n\n")
 	<-done
 }
