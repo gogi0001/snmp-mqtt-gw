@@ -195,7 +195,16 @@ func (_device *SnmpDevice) Handler(_commander *MqttCommander) {
 		result, err2 := _device.Server.Get(oids) // Get() accepts up to g.MAX_OIDS
 
 		if err2 != nil {
+			// Отрабатываем ошибку запроса данных
 			fmt.Fprintf(os.Stderr, "device %s Get() err: %v\n", _device.Name, err2)
+
+			var mqttMessage SnmpChannelMessage = SnmpChannelMessage{
+				Msg:   "{ \"error\":\"" + string(err2.Error()) + "\"}",
+				Topic: _device.Name + "/error",
+			}
+			fmt.Fprintf(os.Stdout, "device %s request failed\n", _device.Name)
+			_commander.MsgQueue <- &mqttMessage
+
 			time.Sleep(time.Duration(_device.PollInterval) * time.Millisecond)
 			continue
 		}
