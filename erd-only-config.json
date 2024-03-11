@@ -1,0 +1,53 @@
+{
+    "debug": true,
+    "mqtt": {
+        "server": "tcp://localhost:1883",
+        "user": "admin",
+        "password": "1209kia00",
+        "base_topic": "snmp2mqtt",
+        "client_id": "SNMP2MQTT_ID",
+        "ca": "",
+        "key": "",
+        "cert": "",
+        "keep_alive": 60,
+        "version": 4
+    },
+
+    "devices": [
+        {
+            "name": "snr_erd",
+            "address": "192.168.0.239",
+            "port" : 161,
+            "community": "k12_ro",
+            "snmp_version": "1",
+            "snmp_timeout": 5,
+            "poll_interval": 5000,
+            "channels": [
+                {
+                    "name": "temp_channel1",
+                    "oid": "1.3.6.1.4.1.40418.2.4.4.1.0"
+                },
+                {
+                    "name": "temp_channel2",
+                    "oid": "1.3.6.1.4.1.40418.2.4.4.2.2.0"
+                },
+                {
+                    "name": "temp_channel3",
+                    "oid": "1.3.6.1.4.1.40418.2.4.4.2.4.0"
+                },
+                {
+                    "name": "temp_channel4",
+                    "oid": "1.3.6.1.4.1.40418.2.4.4.2.6.0"
+                },
+                {
+                    "name": "temp_channel5",
+                    "oid": "1.3.6.1.4.1.40418.2.4.4.2.8.0"
+                },
+                {
+                    "name": "temp_channel6",
+                    "oid": "1.3.6.1.4.1.40418.2.4.4.2.10.0"
+                }
+            ]
+        }
+    ]
+}
