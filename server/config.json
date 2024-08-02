@@ -1,7 +1,7 @@
 {
     "debug": true,
     "mqtt": {
-        "server": "tcp://localhost:1883",
+        "server": "tcp://192.168.0.204:1883",
         "user": "admin",
         "password": "1209kia00",
         "base_topic": "snmp2mqtt",
@@ -785,26 +785,426 @@
                 {
                     "name": "temp_channel1",
                     "oid": "1.3.6.1.4.1.40418.2.4.4.1.0"
-                },
+                }
+            ]
+        }
+        ,
+        {
+            "name": "snr_erd",
+            "address": "192.168.0.239",
+            "port" : 161,
+            "community": "k12_ro",
+            "snmp_version": "1",
+            "snmp_timeout": 2,
+            "poll_interval": 5000,
+            "channels": [
                 {
                     "name": "temp_channel2",
                     "oid": "1.3.6.1.4.1.40418.2.4.4.2.2.0"
+                }            ]
+        }
+        ,
+        {
+            "name": "rittal_cmc1",
+            "address": "192.168.0.247",
+            "port" : 161,
+            "community": "public",
+            "snmp_version": "1",
+            "snmp_timeout": 5,
+            "poll_interval": 5000,
+            "channels": [
+                {
+                    "name": "unit1_status",
+                    "oid": "1.3.6.1.4.1.2606.4.2.3.4.0"
+                },
+                {
+                    "name": "unit1_sensor1",
+                    "oid": "1.3.6.1.4.1.2606.4.2.3.5.2.1.5.1"
+                },
+                {
+                    "name": "unit1_sensor2",
+                    "oid": "1.3.6.1.4.1.2606.4.2.3.5.2.1.5.2"
+                },
+                {
+                    "name": "unit1_sensor3",
+                    "oid": "1.3.6.1.4.1.2606.4.2.3.5.2.1.5.3"
+                },
+                {
+                    "name": "unit1_sensor4",
+                    "oid": "1.3.6.1.4.1.2606.4.2.3.5.2.1.5.4"
+                },
+                {
+                    "name": "unit2_status",
+                    "oid": "1.3.6.1.4.1.2606.4.2.4.4.0"
+                },
+                {
+                    "name": "unit2_sensor1",
+                    "oid": "1.3.6.1.4.1.2606.4.2.4.5.2.1.5.1"
+                },
+                {
+                    "name": "unit2_sensor2",
+                    "oid": "1.3.6.1.4.1.2606.4.2.4.5.2.1.5.2"
+                },
+                {
+                    "name": "unit2_sensor3",
+                    "oid": "1.3.6.1.4.1.2606.4.2.4.5.2.1.5.3"
+                },
+                {
+                    "name": "unit2_sensor4",
+                    "oid": "1.3.6.1.4.1.2606.4.2.4.5.2.1.5.4"
+                },
+                {
+                    "name": "unit3_status",
+                    "oid": "1.3.6.1.4.1.2606.4.2.5.4.0"
+                },
+                {
+                    "name": "unit3_sensor1",
+                    "oid": "1.3.6.1.4.1.2606.4.2.5.5.2.1.5.1"
+                },
+                {
+                    "name": "unit3_sensor2",
+                    "oid": "1.3.6.1.4.1.2606.4.2.5.5.2.1.5.2"
+                },
+                {
+                    "name": "unit3_sensor3",
+                    "oid": "1.3.6.1.4.1.2606.4.2.5.5.2.1.5.3"
+                },
+                {
+                    "name": "unit3_sensor4",
+                    "oid": "1.3.6.1.4.1.2606.4.2.5.5.2.1.5.4"
+                },
+                {
+                    "name": "unit4_status",
+                    "oid": "1.3.6.1.4.1.2606.4.2.6.4.0"
+                },
+                {
+                    "name": "unit4_sensor1",
+                    "oid": "1.3.6.1.4.1.2606.4.2.6.5.2.1.5.1"
+                },
+                {
+                    "name": "unit4_sensor2",
+                    "oid": "1.3.6.1.4.1.2606.4.2.6.5.2.1.5.2"
+                },
+                {
+                    "name": "unit4_sensor3",
+                    "oid": "1.3.6.1.4.1.2606.4.2.6.5.2.1.5.3"
+                },
+                {
+                    "name": "unit4_sensor4",
+                    "oid": "1.3.6.1.4.1.2606.4.2.6.5.2.1.5.4"
+                }
+            ]
+        }
+        ,
+        {
+            "name": "rittal_cmc2",
+            "address": "192.168.0.248",
+            "port" : 161,
+            "community": "public",
+            "snmp_version": "1",
+            "snmp_timeout": 5,
+            "poll_interval": 5000,
+            "channels": [
+                {
+                    "name": "unit1_status",
+                    "oid": "1.3.6.1.4.1.2606.4.2.3.4.0"
+                },
+                {
+                    "name": "unit1_sensor1",
+                    "oid": "1.3.6.1.4.1.2606.4.2.3.5.2.1.5.1"
+                },
+                {
+                    "name": "unit1_sensor2",
+                    "oid": "1.3.6.1.4.1.2606.4.2.3.5.2.1.5.2"
+                },
+                {
+                    "name": "unit1_sensor3",
+                    "oid": "1.3.6.1.4.1.2606.4.2.3.5.2.1.5.3"
+                },
+                {
+                    "name": "unit1_sensor4",
+                    "oid": "1.3.6.1.4.1.2606.4.2.3.5.2.1.5.4"
+                }
+            ]
+        }
+        ,
+        {
+            "name": "sc200",
+            "address": "192.168.0.238",
+            "port" : 161,
+            "community": "public",
+            "snmp_version": "2c",
+            "snmp_timeout": 5,
+            "poll_interval": 5000,
+            "channels": [
+                {
+                    "name": "ac_voltage",
+                    "oid": "1.3.6.1.4.1.1918.2.13.10.40.10.0"
+                },
+                {
+                    "name": "bus_voltage",
+                    "oid": "1.3.6.1.4.1.1918.2.13.10.70.10.20.0",
+                    "scale": 0.01
+                },
+                {
+                    "name": "output_current",
+                    "oid": "1.3.6.1.4.1.1918.2.13.10.50.10.0"
+                },
+                {
+                    "name": "battery_capacity",
+                    "oid": "1.3.6.1.4.1.1918.2.13.10.100.10.0"
+                },
+                {
+                    "name": "battery_temp",
+                    "oid": "1.3.6.1.4.1.1918.2.13.10.100.30.0"
+                },
+                {
+                    "name": "battery_current",
+                    "oid": "1.3.6.1.4.1.1918.2.13.10.100.40.0"
+                },
+                {
+                    "name": "rectifiers_num",
+                    "oid": "1.3.6.1.4.1.1918.2.13.10.60.10.0"
+                }
+            ]
+        }
+        ,
+        {
+            "name": "nv159",
+            "address": "192.168.0.159",
+            "port" : 161,
+            "community": "public",
+            "snmp_version": "1",
+            "snmp_timeout": 5,
+            "poll_interval": 5000,
+            "channels": [
+                {
+                    "name": "temp_channel1",
+                    "oid": "1.3.6.1.4.1.37758.1.10.1.2.1",
+                    "scale": 0.1
+                },
+                {
+                    "name": "temp_channel2",
+                    "oid": "1.3.6.1.4.1.37758.1.10.1.2.2",
+                    "scale": 0.1
                 },
                 {
                     "name": "temp_channel3",
-                    "oid": "1.3.6.1.4.1.40418.2.4.4.2.4.0"
+                    "oid": "1.3.6.1.4.1.37758.1.10.1.2.3",
+                    "scale": 0.1
                 },
                 {
                     "name": "temp_channel4",
-                    "oid": "1.3.6.1.4.1.40418.2.4.4.2.6.0"
+                    "oid": "1.3.6.1.4.1.37758.1.10.1.2.4",
+                    "scale": 0.1
                 },
                 {
-                    "name": "temp_channel5",
-                    "oid": "1.3.6.1.4.1.40418.2.4.4.2.8.0"
+                    "name": "relay_channel1",
+                    "oid": "1.3.6.1.4.1.37758.1.10.1.2.5"
                 },
                 {
-                    "name": "temp_channel6",
-                    "oid": "1.3.6.1.4.1.40418.2.4.4.2.10.0"
+                    "name": "relay_channel2",
+                    "oid": "1.3.6.1.4.1.37758.1.10.1.2.6"
+                }
+            ]
+        }
+        ,
+        {
+            "name": "huawei5",
+            "address": "192.168.1.5",
+            "port" : 161,
+            "community": "ups_public",
+            "snmp_version": "2c",
+            "snmp_timeout": 5,
+            "poll_interval": 10000,
+            "channels": [
+                {
+                    "name": "unit_name",
+                    "oid": "1.3.6.1.2.1.33.1.1.5.0"
+                },
+                {
+                    "name": "battery_status",
+                    "oid": "1.3.6.1.2.1.33.1.2.1.0"
+                },
+                {
+                    "name": "minutes_remain",
+                    "oid": "1.3.6.1.2.1.33.1.2.3.0",
+                    "scale": 0.1
+                },
+                {
+                    "name": "battery_temp",
+                    "oid": "1.3.6.1.4.1.2011.6.174.1.2.101.1.4.1"
+                },
+                {
+                    "name": "input_freq_l1",
+                    "oid": "1.3.6.1.2.1.33.1.3.3.1.2.1",
+                    "scale": 0.1
+                },
+                {
+                    "name": "input_freq_l2",
+                    "oid": "1.3.6.1.2.1.33.1.3.3.1.2.2",
+                    "scale": 0.1
+                },
+                {
+                    "name": "input_freq_l3",
+                    "oid": "1.3.6.1.2.1.33.1.3.3.1.2.3",
+                    "scale": 0.1
+                },
+                {
+                    "name": "input_voltage_l1",
+                    "oid": "1.3.6.1.2.1.33.1.3.3.1.3.1"
+                },
+                {
+                    "name": "input_voltage_l2",
+                    "oid": "1.3.6.1.2.1.33.1.3.3.1.3.2"
+                },
+                {
+                    "name": "input_voltage_l3",
+                    "oid": "1.3.6.1.2.1.33.1.3.3.1.3.3"
+                },
+                {
+                    "name": "input_current_l1",
+                    "oid": "1.3.6.1.2.1.33.1.3.3.1.4.1",
+                    "scale": 0.1
+                },
+                {
+                    "name": "input_current_l2",
+                    "oid": "1.3.6.1.2.1.33.1.3.3.1.4.2",
+                    "scale": 0.1
+                },
+                {
+                    "name": "input_current_l3",
+                    "oid": "1.3.6.1.2.1.33.1.3.3.1.4.3",
+                    "scale": 0.1
+                },
+                {
+                    "name": "output_source",
+                    "oid": "1.3.6.1.2.1.33.1.4.1.0"
+                },
+                {
+                    "name": "output_voltage_l1",
+                    "oid": "1.3.6.1.2.1.33.1.4.4.1.2.1"
+                },
+                {
+                    "name": "output_voltage_l2",
+                    "oid": "1.3.6.1.2.1.33.1.4.4.1.2.2"
+                },
+                {
+                    "name": "output_voltage_l3",
+                    "oid": "1.3.6.1.2.1.33.1.4.4.1.2.3"
+                },
+                {
+                    "name": "output_current_l1",
+                    "oid": "1.3.6.1.2.1.33.1.4.4.1.3.1",
+                    "scale": 0.1
+                },
+                {
+                    "name": "output_current_l2",
+                    "oid": "1.3.6.1.2.1.33.1.4.4.1.3.2",
+                    "scale": 0.1
+                },
+                {
+                    "name": "output_current_l3",
+                    "oid": "1.3.6.1.2.1.33.1.4.4.1.3.3",
+                    "scale": 0.1
+                },
+                {
+                    "name": "percent_load_l1",
+                    "oid": "1.3.6.1.2.1.33.1.4.4.1.5.1"
+                },
+                {
+                    "name": "percent_load_l2",
+                    "oid": "1.3.6.1.2.1.33.1.4.4.1.5.2"
+                },
+                {
+                    "name": "percent_load_l3",
+                    "oid": "1.3.6.1.2.1.33.1.4.4.1.5.3"
+                },
+                {
+                    "name": "ambient_temp",
+                    "oid": "1.3.6.1.4.1.2011.6.174.1.1.1.6.0",
+                    "scale": 0.1
+                },
+                {
+                    "name": "ambient_hum",
+                    "oid": "1.3.6.1.4.1.2011.6.174.1.1.1.7.0"
+                },
+                {
+                    "name": "power_supply",
+                    "oid": "1.3.6.1.4.1.2011.6.174.1.2.101.1.1.1"
+                }
+            ]
+        }
+        ,
+        {
+            "name": "huawei52",
+            "address": "192.168.1.10",
+            "port" : 161,
+            "community": "ups_public",
+            "snmp_version": "2c",
+            "snmp_timeout": 5,
+            "poll_interval": 10000,
+            "channels": [
+                {
+                    "name": "unit_name",
+                    "oid": "1.3.6.1.2.1.33.1.1.5.0"
+                },
+                {
+                    "name": "battery_status",
+                    "oid": "1.3.6.1.2.1.33.1.2.1.0"
+                },
+                {
+                    "name": "minutes_remain",
+                    "oid": "1.3.6.1.2.1.33.1.2.3.0",
+                    "scale": 0.1
+                },
+                {
+                    "name": "battery_temp",
+                    "oid": "1.3.6.1.4.1.2011.6.174.1.2.101.1.4.1"
+                },
+                {
+                    "name": "input_freq_l1",
+                    "oid": "1.3.6.1.2.1.33.1.3.3.1.2.1",
+                    "scale": 0.1
+                },
+                {
+                    "name": "input_voltage_l1",
+                    "oid": "1.3.6.1.2.1.33.1.3.3.1.3.1"
+                },
+                {
+                    "name": "input_current_l1",
+                    "oid": "1.3.6.1.2.1.33.1.3.3.1.4.1",
+                    "scale": 0.1
+                },
+                {
+                    "name": "output_source",
+                    "oid": "1.3.6.1.2.1.33.1.4.1.0"
+                },
+                {
+                    "name": "output_voltage_l1",
+                    "oid": "1.3.6.1.2.1.33.1.4.4.1.2.1"
+                },
+                {
+                    "name": "output_current_l1",
+                    "oid": "1.3.6.1.2.1.33.1.4.4.1.3.1",
+                    "scale": 0.1
+                },
+                {
+                    "name": "percent_load_l1",
+                    "oid": "1.3.6.1.2.1.33.1.4.4.1.5.1"
+                },
+                {
+                    "name": "ambient_temp",
+                    "oid": "1.3.6.1.4.1.2011.6.174.1.1.1.6.0",
+                    "scale": 0.1
+                },
+                {
+                    "name": "ambient_hum",
+                    "oid": "1.3.6.1.4.1.2011.6.174.1.1.1.7.0"
+                },
+                {
+                    "name": "power_supply",
+                    "oid": "1.3.6.1.4.1.2011.6.174.1.2.101.1.1.1"
                 }
             ]
         }
