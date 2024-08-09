@@ -345,6 +345,14 @@ func (_comm *MqttCommander) MessagesQueueHandler() {
 
 func main() {
 	ctx := context.Background()
+	go func() {
+		tick := time.Tick(30 * time.Second)
+		for {
+			<-tick
+			fmt.Fprintf(os.Stdout, ">> watchdog reporting >>")
+			sdnotify.Watchdog()
+		}
+	}()
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	done := make(chan bool, 1)
