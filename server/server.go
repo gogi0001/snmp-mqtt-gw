@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 
 	mqtt "github.com/eclipse/paho.mqtt.golang"
 	gosnmp "github.com/gosnmp/gosnmp"
+	"github.com/okzk/sdnotify"
 )
 
 const (
@@ -342,13 +344,26 @@ func (_comm *MqttCommander) MessagesQueueHandler() {
 }
 
 func main() {
+	ctx := context.Background()
 	sigs := make(chan os.Signal, 1)
-	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
+	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	done := make(chan bool, 1)
 	go func() {
-		sig := <-sigs
-		fmt.Fprintf(os.Stderr, "catched signal %s. exiting by done procedure.\n", sig)
-		done <- true
+		for {
+			select {
+			case s := <-sigs:
+				switch s {
+				case syscall.SIGINT, syscall.SIGTERM:
+					fmt.Fprintf(os.Stdout, "Got SIGINT/SIGTERM, exiting.")
+					done <- true
+				case syscall.SIGHUP:
+					fmt.Fprintf(os.Stdout, "Got SIGHUP, reloading option is unusable. Make full restart!")
+				}
+			case <-ctx.Done():
+				fmt.Fprintf(os.Stdout, "Done with context.")
+				os.Exit(0)
+			}
+		}
 	}()
 
 	fmt.Fprintln(os.Stdout, "MCORE presents SNMP-MQTT-GW ver.", MCORE_SMG_VER)
@@ -389,5 +404,9 @@ func main() {
 
 	go commander.MessagesQueueHandler()
 	fmt.Fprintf(os.Stdout, "running loops until something kills us!\n\n")
+	err = sdnotify.Ready()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Ready Notify fails: %s\n", err)
+	}
 	<-done
 }

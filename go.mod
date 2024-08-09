@@ -9,6 +9,8 @@ require (
 
 require (
 	github.com/gorilla/websocket v1.5.0 // indirect
+	github.com/okzk/sdnotify v0.0.0-20240725214427-1c1fdd37c5ac // indirect
 	golang.org/x/net v0.15.0 // indirect
 	golang.org/x/sync v0.1.0 // indirect
+	golang.org/x/sys v0.13.0 // indirect
 )
