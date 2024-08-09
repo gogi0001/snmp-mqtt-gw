@@ -6,7 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"log"
 	"os"
 	"os/signal"
 	"strings"
@@ -140,9 +139,10 @@ func NewSnmpDevice(_conf *DeviceConfiguration) (device *SnmpDevice, err error) {
 		Version:   version[device.SnmpVersion],
 		Timeout:   time.Duration(device.SnmpTimeout) * time.Second,
 		Retries:   MCORE_SNMP_MAX_RETRIES,
-		Logger:    gosnmp.NewLogger(log.New(os.Stdout, "", 0)),
+		Logger:    gosnmp.NewLogger(nil),
 		// MaxRepetitions: 10,
 	}
+	// device.Server.Logger = gosnmp.NewLogger(log.New(os.Stdout, "", 0))
 	// device.Server.AppOpts = make(map[string]interface{})
 	// device.Server.AppOpts["c"] = true
 	device.Server.OnSent = func(gs *gosnmp.GoSNMP) {
