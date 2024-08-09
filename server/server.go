@@ -346,18 +346,18 @@ func (_comm *MqttCommander) MessagesQueueHandler() {
 func main() {
 	var err error
 	ctx := context.Background()
-	go func() {
-		tick := time.Tick(30 * time.Second)
-		for {
-			<-tick
-			fmt.Fprintf(os.Stdout, ">> watchdog reporting >>")
-			err = sdnotify.Watchdog()
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "Unable to send watchdog signal...")
-				os.Exit(1)
-			}
-		}
-	}()
+	// go func() {
+	// 	tick := time.Tick(30 * time.Second)
+	// 	for {
+	// 		<-tick
+	// 		fmt.Fprintf(os.Stdout, ">> watchdog reporting >>")
+	// 		err = sdnotify.Watchdog()
+	// 		if err != nil {
+	// 			fmt.Fprintf(os.Stderr, "Unable to send watchdog signal...")
+	// 			os.Exit(1)
+	// 		}
+	// 	}
+	// }()
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	done := make(chan bool, 1)
