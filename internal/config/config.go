@@ -24,14 +24,12 @@ func NewConfiguration(_confName string) (conf *Configuration, err error) {
 	// терял по одному fd на каждый SIGHUP.
 	data, err := os.ReadFile(_confName)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "can't open config file %s: %s\n", _confName, err)
-		return nil, fmt.Errorf("%w: %v", ErrUnconfigured, err)
+		return nil, fmt.Errorf("%w: read %s: %v", ErrUnconfigured, _confName, err)
 	}
 
 	conf = &Configuration{}
 	if err = json.Unmarshal(data, conf); err != nil {
-		fmt.Fprintf(os.Stderr, "cannot parse config file %s: %s\n", _confName, err)
-		return nil, fmt.Errorf("%w: %v", ErrUnconfigured, err)
+		return nil, fmt.Errorf("%w: parse %s: %v", ErrUnconfigured, _confName, err)
 	}
 	return conf, nil
 }

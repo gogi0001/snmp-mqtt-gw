@@ -3,7 +3,7 @@ package mqtt
 import (
 	"context"
 	"fmt"
-	"os"
+	"log/slog"
 	"sync/atomic"
 
 	mqtt "github.com/eclipse/paho.mqtt.golang"
@@ -45,7 +45,11 @@ func NewCommander(ctx context.Context, _conf *Configuration) (_commander *Comman
 	}
 
 	var messagePubHandler mqtt.MessageHandler = func(client mqtt.Client, msg mqtt.Message) {
-		fmt.Fprintf(os.Stdout, "received message: %s from topic: %s\n", msg.Payload(), msg.Topic())
+		// Payload может быть большим и содержит телеметрию — только в debug.
+		slog.Debug("mqtt message received",
+			"topic", msg.Topic(),
+			"payload_bytes", len(msg.Payload()),
+		)
 	}
 
 	// Командер создаём до client.Connect(): OnConnect вызывается прямо из Connect(),
@@ -56,11 +60,11 @@ func NewCommander(ctx context.Context, _conf *Configuration) (_commander *Comman
 	opts := mqtt.NewClientOptions()
 	opts.OnConnect = func(client mqtt.Client) {
 		commander.ready.Store(true)
-		fmt.Fprintf(os.Stdout, "connected to broker\n")
+		slog.Info("mqtt connected", "broker", _conf.Server)
 	}
 	opts.OnConnectionLost = func(client mqtt.Client, err error) {
 		commander.ready.Store(false)
-		fmt.Fprintf(os.Stderr, "lost connection to broker: %s\n", err)
+		slog.Warn("mqtt connection lost", "broker", _conf.Server, "err", err)
 	}
 	opts.AutoReconnect = true
 	opts.SetDefaultPublishHandler(messagePubHandler)
@@ -68,7 +72,7 @@ func NewCommander(ctx context.Context, _conf *Configuration) (_commander *Comman
 	opts.AddBroker(_conf.Server)
 
 	if _conf.User != "" {
-		fmt.Fprintf(os.Stdout, "\tuser:\t%s\n", _conf.User)
+		slog.Debug("mqtt user", "user", _conf.User)
 		opts.SetUsername(_conf.User)
 	}
 	if _conf.Password != "" {
@@ -76,7 +80,7 @@ func NewCommander(ctx context.Context, _conf *Configuration) (_commander *Comman
 		opts.SetPassword(_conf.Password)
 	}
 	if _conf.ClientID != "" {
-		fmt.Fprintf(os.Stdout, "\tclient_id:\t%s\n", _conf.ClientID)
+		slog.Debug("mqtt client id", "client_id", _conf.ClientID)
 		opts.SetClientID(_conf.ClientID)
 	}
 
@@ -88,7 +92,7 @@ func NewCommander(ctx context.Context, _conf *Configuration) (_commander *Comman
 	commander.MqttClient = client
 	commander.ready.Store(true)
 
-	fmt.Fprintf(os.Stdout, "mqtt client %s is ready\n", _conf.Server)
+	slog.Info("mqtt client ready", "broker", _conf.Server, "base_topic", _conf.BaseTopic)
 	return commander, nil
 }
 
@@ -96,11 +100,11 @@ func (_comm *Commander) MessagesQueueHandler(ctx context.Context, msgQueue chan 
 	for {
 		select {
 		case <-ctx.Done():
-			fmt.Fprintf(os.Stdout, "MQTT message handler shutting down...\n")
+			slog.Info("mqtt queue handler stopped")
 			return
 		case m := <-msgQueue:
 			if !_comm.ready.Load() {
-				fmt.Fprintf(os.Stderr, "MQTT not connected, dropping message for topic %s\n", m.Topic)
+				slog.Warn("message dropped: mqtt is not connected", "topic", m.Topic)
 				continue
 			}
 
@@ -110,13 +114,13 @@ func (_comm *Commander) MessagesQueueHandler(ctx context.Context, msgQueue chan 
 				select {
 				case <-token.Done():
 					if token.Error() != nil {
-						fmt.Fprintf(os.Stderr, "Failed to send to %s: %s\n", topic, token.Error())
+						slog.Error("mqtt publish failed", "topic", topic, "err", token.Error())
 					} else {
-						fmt.Fprintf(os.Stdout, "Sent to %s ok\n", topic)
+						slog.Debug("mqtt published", "topic", topic, "payload_bytes", len(m.Msg))
 					}
 				case <-ctx.Done():
 					// Контекст отменен, пропускаем ожидание подтверждения отправки
-					fmt.Fprintf(os.Stdout, "Message send cancelled due to shutdown\n")
+					slog.Debug("mqtt publish cancelled on shutdown", "topic", topic)
 				}
 			}()
 		}
@@ -128,6 +132,6 @@ func (_comm *Commander) Close() {
 	if _comm.MqttClient != nil && _comm.MqttClient.IsConnected() {
 		_comm.MqttClient.Disconnect(250) // 250ms wait for clean disconnect
 		_comm.ready.Store(false)
-		fmt.Fprintf(os.Stdout, "MQTT client disconnected\n")
+		slog.Info("mqtt disconnected")
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/signal"
 	"reflect"
@@ -11,6 +12,7 @@ import (
 	"syscall"
 
 	"github.com/gogi0001/snmp-mqtt-gw/internal/config"
+	"github.com/gogi0001/snmp-mqtt-gw/internal/logging"
 	"github.com/gogi0001/snmp-mqtt-gw/internal/message"
 	"github.com/gogi0001/snmp-mqtt-gw/internal/mqtt"
 	"github.com/gogi0001/snmp-mqtt-gw/internal/snmp"
@@ -89,7 +91,7 @@ func (rm *reloadManager) start() error {
 	for i := range rm.configuration.Devices {
 		deviceConfig := &rm.configuration.Devices[i]
 		if err := rm.startDevice(deviceConfig); err != nil {
-			fmt.Fprintf(os.Stderr, "Device %s configuration error: %s\n", deviceConfig.Name, err)
+			slog.Error("device configuration error", "device", deviceConfig.Name, "err", err)
 			continue
 		}
 	}
@@ -121,7 +123,14 @@ func (rm *reloadManager) startDevice(deviceConfig *snmp.Configuration) error {
 		device.Handler(ctx, rm.msgQueue)
 	}()
 
-	fmt.Fprintf(os.Stdout, "Device %s started\n", deviceConfig.Name)
+	slog.Info("device started",
+		"device", deviceConfig.Name,
+		"address", deviceConfig.Address,
+		"port", deviceConfig.Port,
+		"snmp_version", deviceConfig.SnmpVersion,
+		"channels", len(deviceConfig.Channels),
+		"poll_interval_ms", deviceConfig.PollInterval,
+	)
 	return nil
 }
 
@@ -135,12 +144,12 @@ func (rm *reloadManager) stopDeviceLocked(name string) *runningDevice {
 	}
 	delete(rm.devices, name)
 	rd.cancel()
-	fmt.Fprintf(os.Stdout, "Device %s stopping\n", name)
+	slog.Debug("device stopping", "device", name)
 	return rd
 }
 
 func (rm *reloadManager) reload() error {
-	fmt.Fprintf(os.Stdout, "Reloading configuration from %s\n", rm.configPath)
+	slog.Info("reloading configuration", "path", rm.configPath)
 
 	// Загружаем новую конфигурацию
 	newConfig, err := config.NewConfiguration(rm.configPath)
@@ -163,12 +172,12 @@ func (rm *reloadManager) reload() error {
 		newDeviceConfig, exists := newDevices[name]
 		switch {
 		case !exists:
-			fmt.Fprintf(os.Stdout, "Device %s removed from configuration\n", name)
+			slog.Info("device removed from configuration", "device", name)
 			if stopped := rm.stopDeviceLocked(name); stopped != nil {
 				stopping = append(stopping, stopped)
 			}
 		case deviceConfigChanged(&rd.config, newDeviceConfig):
-			fmt.Fprintf(os.Stdout, "Device %s configuration changed, restarting\n", name)
+			slog.Info("device configuration changed, restarting", "device", name)
 			if stopped := rm.stopDeviceLocked(name); stopped != nil {
 				stopping = append(stopping, stopped)
 			}
@@ -197,23 +206,23 @@ func (rm *reloadManager) reload() error {
 			continue
 		}
 		if err := rm.startDevice(deviceConfig); err != nil {
-			fmt.Fprintf(os.Stderr, "Failed to start device %s: %s\n", deviceConfig.Name, err)
+			slog.Error("failed to start device", "device", deviceConfig.Name, "err", err)
 		}
 	}
 	rm.mu.Unlock()
 
-	fmt.Fprintf(os.Stdout, "Configuration reloaded successfully\n")
+	slog.Info("configuration reloaded", "path", rm.configPath, "devices", len(newConfig.Devices))
 	return nil
 }
 
 func (rm *reloadManager) shutdown() {
-	fmt.Fprintf(os.Stdout, "Shutting down reload manager...\n")
+	slog.Info("shutting down")
 	rm.cancel() // отменяет контексты всех устройств и обработчика очереди
 	rm.wg.Wait()
 	if rm.commander != nil {
 		rm.commander.Close()
 	}
-	fmt.Fprintf(os.Stdout, "Reload manager shut down\n")
+	slog.Info("shutdown complete")
 }
 
 func Run() int {
@@ -225,19 +234,35 @@ func Run() int {
 	}
 	flag.Parse()
 
-	fmt.Fprintf(os.Stdout, "Running with:\n\tConfiguration:\t%s\n\tDebug:\t%t\n", *configFile, *debug)
-	fmt.Fprintln(os.Stdout, "MCORE presents SNMP-MQTT-GW ver.", MCORE_SMG_VER)
+	// Логи идут в stderr: journald забирает поток, уровень — Info или Debug.
+	logging.Setup(*debug)
+
+	slog.Info("starting snmp-mqtt-gw",
+		"version", MCORE_SMG_VER,
+		"config", *configFile,
+		"debug", *debug,
+	)
 
 	// Создаем менеджер перезагрузки
 	rm, err := newReloadManager(*configFile)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Failed to load configuration: %s\n", err)
+		slog.Error("failed to load configuration", "path", *configFile, "err", err)
 		return 6 // EXIT_NOTCONFIGURED
 	}
 
+	// Уровень из конфига включается, если флаг -debug не задан.
+	if rm.configuration.Debug && !*debug {
+		logging.Setup(true)
+	}
+	slog.Debug("configuration loaded",
+		"path", *configFile,
+		"devices", len(rm.configuration.Devices),
+		"base_topic", rm.configuration.Mqtt.BaseTopic,
+	)
+
 	// Запускаем менеджер
 	if err := rm.start(); err != nil {
-		fmt.Fprintf(os.Stderr, "Failed to start server: %s\n", err)
+		slog.Error("failed to start server", "err", err)
 		return 1
 	}
 
@@ -245,23 +270,20 @@ func Run() int {
 	sigs := make(chan os.Signal, 3)
 	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 
-	fmt.Fprintf(os.Stdout, "Server started. Waiting for signals...\n\n")
+	slog.Info("server started, waiting for signals")
 	sdnotify.Ready()
 
 	// Основной цикл обработки сигналов
 	for sig := range sigs {
 		switch sig {
 		case syscall.SIGINT, syscall.SIGTERM:
-			fmt.Fprintf(os.Stderr, "Received %s. Initiating graceful shutdown...\n", sig)
+			slog.Info("signal received, shutting down", "signal", sig.String())
 			rm.shutdown()
-			fmt.Fprintf(os.Stdout, "All goroutines stopped. Exiting.\n")
 			return 0
 		case syscall.SIGHUP:
-			fmt.Fprintf(os.Stdout, "Received SIGHUP. Reloading configuration...\n")
+			slog.Info("signal received, reloading configuration", "signal", sig.String())
 			if err := rm.reload(); err != nil {
-				fmt.Fprintf(os.Stderr, "Failed to reload configuration: %s\n", err)
-			} else {
-				fmt.Fprintf(os.Stdout, "Configuration reloaded successfully\n")
+				slog.Error("failed to reload configuration", "path", rm.configPath, "err", err)
 			}
 		}
 	}

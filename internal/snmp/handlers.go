@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
+	"log/slog"
 	"time"
 
 	"github.com/gogi0001/snmp-mqtt-gw/internal/message"
@@ -23,14 +23,16 @@ func (_device *Device) GetChannelByOid(_oid string) (channel *Channel, err error
 }
 
 func (_device *Device) Connect() (err error) {
-	err = _device.Server.Connect()
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "could not connect to %s (%s). err: %v\n", _device.Name, _device.Address, err)
-		return
+	if err = _device.Server.Connect(); err != nil {
+		return err
 	}
-	fmt.Fprintf(os.Stdout, "socket for %s (%s) ready to request\n", _device.Name, _device.Address)
+	slog.Info("snmp connection established",
+		"device", _device.Name,
+		"address", _device.Address,
+		"port", _device.Port,
+	)
 	_device.Ready = true // Считаем сокет рабочим. Поскольку UDP, об ошибках узнаем только при запросе.
-	return
+	return nil
 }
 
 // closeConn закрывает SNMP-соединение, если оно было установлено.
@@ -60,7 +62,11 @@ func (_device *Device) buildPayload(variables []gosnmp.SnmpPDU) ([]byte, error) 
 	for _, variable := range variables {
 		channel, err := _device.GetChannelByOid(variable.Name)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "oid %s excluded. err %s\n", variable.Name, err)
+			// Повторяется на каждом опросе, поэтому только debug.
+			slog.Debug("oid excluded: not found in device channels",
+				"device", _device.Name,
+				"oid", variable.Name,
+			)
 			continue
 		}
 
@@ -109,9 +115,14 @@ func (_device *Device) Handler(ctx context.Context, msgQueue chan *message.Messa
 	pollInterval := time.Duration(_device.PollInterval) * time.Millisecond
 
 	stop := func() {
-		fmt.Fprintf(os.Stdout, "Handler %s shutting down...\n", _device.Name)
+		slog.Debug("device handler stopped", "device", _device.Name)
 		_device.closeConn()
 	}
+
+	// Повторяющиеся ошибки не заливают журнал: первая — Warn, дальнейшие
+	// того же вида — Debug, пока не восстановимся.
+	connectFailureLogged := false
+	getFailureLogged := false
 
 	for {
 		// Проверка контекста в начале каждой итерации
@@ -126,13 +137,26 @@ func (_device *Device) Handler(ctx context.Context, msgQueue chan *message.Messa
 		if !_device.Ready {
 			err := _device.Connect()
 			if err != nil {
-				fmt.Fprintf(os.Stdout, "next attempt to connect to %s after %d ms. err: %s\n", _device.Name, _device.PollInterval, err)
+				if !connectFailureLogged {
+					slog.Warn("snmp connect failed, retrying",
+						"device", _device.Name,
+						"address", _device.Address,
+						"port", _device.Port,
+						"retry_ms", pollInterval.Milliseconds(),
+						"err", err,
+					)
+					connectFailureLogged = true
+				} else {
+					slog.Debug("snmp connect failed", "device", _device.Name, "err", err)
+				}
+
 				if !sleep(ctx, pollInterval) {
 					stop()
 					return
 				}
 				continue
 			}
+			connectFailureLogged = false
 		}
 
 		// Теперь - полезная работа. Запрашиваем данные.
@@ -144,12 +168,21 @@ func (_device *Device) Handler(ctx context.Context, msgQueue chan *message.Messa
 		result, err := _device.Server.Get(oids) // Get() accepts up to g.MAX_OIDS
 		if err != nil {
 			// Отрабатываем ошибку запроса данных
-			fmt.Fprintf(os.Stderr, "device %s Get() err: %v\n", _device.Name, err)
+			if !getFailureLogged {
+				slog.Warn("snmp get failed",
+					"device", _device.Name,
+					"oid_count", len(oids),
+					"err", err,
+				)
+				getFailureLogged = true
+			} else {
+				slog.Debug("snmp get failed", "device", _device.Name, "err", err)
+			}
+
 			if !send(ctx, msgQueue, _device.Name+"/error", errorPayload(err)) {
 				stop()
 				return
 			}
-			fmt.Fprintf(os.Stdout, "device %s request failed\n", _device.Name)
 
 			// Ожидание перед следующей попыткой с проверкой контекста
 			if !sleep(ctx, pollInterval) {
@@ -158,10 +191,11 @@ func (_device *Device) Handler(ctx context.Context, msgQueue chan *message.Messa
 			}
 			continue
 		}
+		getFailureLogged = false
 
 		payload, err := _device.buildPayload(result.Variables)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "device %s payload err: %v\n", _device.Name, err)
+			slog.Error("device payload build failed", "device", _device.Name, "err", err)
 			if !send(ctx, msgQueue, _device.Name+"/error", errorPayload(err)) {
 				stop()
 				return
@@ -171,7 +205,11 @@ func (_device *Device) Handler(ctx context.Context, msgQueue chan *message.Messa
 			return
 		}
 
-		fmt.Fprintf(os.Stdout, "device %s request is done in %s\n", _device.Name, _device.latency)
+		slog.Debug("device polled",
+			"device", _device.Name,
+			"latency", _device.latency,
+			"channels", len(result.Variables),
+		)
 
 		// Ожидание перед следующим запросом с проверкой контекста
 		if !sleep(ctx, pollInterval) {

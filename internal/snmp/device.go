@@ -1,8 +1,7 @@
 package snmp
 
 import (
-	"fmt"
-	"os"
+	"log/slog"
 	"time"
 
 	"github.com/gosnmp/gosnmp"
@@ -65,7 +64,13 @@ func NewDevice(_conf *Configuration) (device *Device, err error) {
 			Scale: _chanConf.Scale,
 		}
 		device.Channels = append(device.Channels, *channel)
-		fmt.Fprintf(os.Stdout, "\t% d) %s (%.3f)\n", i+1, channel.Name, channel.Scale)
+		slog.Debug("channel configured",
+			"device", device.Name,
+			"index", i+1,
+			"channel", channel.Name,
+			"oid", channel.Oid,
+			"scale", channel.Scale,
+		)
 	}
 
 	version := map[string]gosnmp.SnmpVersion{
