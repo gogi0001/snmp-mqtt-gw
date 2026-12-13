@@ -11,6 +11,9 @@ import (
 	"github.com/gosnmp/gosnmp"
 )
 
+// GetChannelByOid находит канал по OID. Принимает OID как с ведущей точкой
+// (так их отдаёт gosnmp в PDU.Name), так и без неё (так они пишутся в конфиге).
+// Возвращает копию канала: изменение полей результата не влияет на устройство.
 func (_device *Device) GetChannelByOid(_oid string) (channel *Channel, err error) {
 	for _, ch := range _device.Channels {
 		if (_oid == ch.Oid) || (_oid == ("." + ch.Oid)) {
@@ -22,6 +25,10 @@ func (_device *Device) GetChannelByOid(_oid string) (channel *Channel, err error
 	return
 }
 
+// Connect открывает SNMP-сокет и помечает устройство готовым к опросу.
+// Для UDP успешный Connect не означает, что агент отвечает, — это выяснится
+// на первом Get(). Ошибка возвращается вызывающему, чтобы тот решил, когда
+// повторять попытку.
 func (_device *Device) Connect() (err error) {
 	if err = _device.Server.Connect(); err != nil {
 		return err
@@ -57,6 +64,10 @@ func errorPayload(err error) string {
 
 // buildPayload собирает JSON-нагрузку из ответа SNMP: ключ — имя канала,
 // значение — строка для OctetString либо число для остальных типов.
+//
+// Числа отдаются как json.Number, чтобы не терять точность больших счётчиков;
+// при заданном scale значение умножается и печатается с двумя знаками после
+// запятой. Переменные, которых нет среди каналов устройства, пропускаются.
 func (_device *Device) buildPayload(variables []gosnmp.SnmpPDU) ([]byte, error) {
 	values := make(map[string]interface{}, len(variables))
 	for _, variable := range variables {
@@ -92,6 +103,8 @@ func (_device *Device) buildPayload(variables []gosnmp.SnmpPDU) ([]byte, error) 
 }
 
 // send кладёт сообщение в очередь, прерываясь по отмене контекста.
+// Возвращает false, если контекст отменён раньше, чем освободилось место,
+// — в этом случае вызывающий должен завершить работу.
 func send(ctx context.Context, msgQueue chan *message.Message, topic, payload string) bool {
 	select {
 	case msgQueue <- &message.Message{Msg: payload, Topic: topic}:
@@ -111,6 +124,19 @@ func sleep(ctx context.Context, d time.Duration) bool {
 	}
 }
 
+// Handler — основной цикл опроса устройства; работает до отмены ctx.
+//
+// Одна итерация:
+//  1. если сокет закрыт — Connect(), при ошибке пауза PollInterval и повтор;
+//  2. Get() по всем каналам одним запросом;
+//  3. при ошибке Get — публикация {"error": "..."} в топик "<device>/error";
+//  4. успешный ответ превращается в JSON (buildPayload) и уходит в очередь
+//     в топик "<device>";
+//  5. пауза PollInterval перед следующим опросом.
+//
+// Первая ошибка каждого вида пишется в лог как Warn, повторные — как Debug,
+// чтобы недоступное устройство не заливало журнал на каждом опросе.
+// При отмене ctx соединение закрывается и горутина завершается.
 func (_device *Device) Handler(ctx context.Context, msgQueue chan *message.Message) {
 	pollInterval := time.Duration(_device.PollInterval) * time.Millisecond
 

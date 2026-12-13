@@ -1,3 +1,8 @@
+// Package mqtt публикует сообщения из очереди в MQTT-брокер.
+//
+// Commander создаёт клиента paho с авто-реконнектом и хранит признак
+// подключения; MessagesQueueHandler разбирает внутреннюю очередь и отправляет
+// сообщения в топик "<base_topic>/<topic сообщения>" с QoS 0.
 package mqtt
 
 import (
@@ -10,12 +15,16 @@ import (
 	"github.com/gogi0001/snmp-mqtt-gw/internal/message"
 )
 
+// Configuration — секция "mqtt" конфигурационного файла.
+//
+// Поля Ca, Key, Cert, KeepAlive и Version разбираются, но пока не применяются
+// к клиенту: TLS к брокеру не настраивается, keepalive остаётся дефолтным.
 type Configuration struct {
-	Server    string `json:"server"`
-	User      string `json:"user"`
-	Password  string `json:"password"`
-	BaseTopic string `json:"base_topic"`
-	ClientID  string `json:"client_id"`
+	Server    string `json:"server"`     // адрес брокера, например tcp://localhost:1883
+	User      string `json:"user"`       // логин, если требуется
+	Password  string `json:"password"`   // пароль, в логи не попадает
+	BaseTopic string `json:"base_topic"` // префикс всех топиков
+	ClientID  string `json:"client_id"`  // MQTT client id
 	Ca        string `json:"ca"`
 	Key       string `json:"key"`
 	Cert      string `json:"cert"`
@@ -23,9 +32,13 @@ type Configuration struct {
 	Version   int    `json:"version"`
 }
 
+// Commander — подключение к брокеру и состояние готовности.
+//
+// Ready читается горутиной обработчика очереди и пишется колбэками paho
+// (в том числе при авто-реконнекте), поэтому хранится в atomic, а не в bool.
 type Commander struct {
-	MqttClient mqtt.Client
-	BaseTopic  string
+	MqttClient mqtt.Client // клиент paho
+	BaseTopic  string      // префикс топиков из конфига
 	// ready читается из горутины обработчика очереди и пишется из колбэков
 	// paho (реконнект), поэтому только атомик, а не bool.
 	ready atomic.Bool
@@ -36,6 +49,12 @@ func (_comm *Commander) IsReady() bool {
 	return _comm.ready.Load()
 }
 
+// NewCommander подключается к брокеру и возвращает готовый Commander.
+// Ошибку возвращает, если ctx уже отменён или брокер недоступен; после
+// успешного подключения переподключением занимается paho (AutoReconnect).
+//
+// Командер создаётся до client.Connect(): колбэк OnConnect вызывается прямо
+// из Connect() и должен менять уже существующий объект, а не nil.
 func NewCommander(ctx context.Context, _conf *Configuration) (_commander *Commander, err error) {
 	// Проверяем, не отменен ли контекст перед началом создания соединения
 	select {
@@ -96,6 +115,13 @@ func NewCommander(ctx context.Context, _conf *Configuration) (_commander *Comman
 	return commander, nil
 }
 
+// MessagesQueueHandler разбирает очередь и публикует сообщения в брокер.
+// Работает до отмены ctx.
+//
+// Если соединения нет, сообщение отбрасывается с предупреждением: очередь
+// не копит телеметрию на время простоя, иначе после реконнекта в брокер ушёл
+// бы устаревший срез. Публикация идёт с QoS 0; отдельная горутина ждёт токен
+// только ради записи в лог и не задерживает обработку следующих сообщений.
 func (_comm *Commander) MessagesQueueHandler(ctx context.Context, msgQueue chan *message.Message) {
 	for {
 		select {
@@ -127,7 +153,8 @@ func (_comm *Commander) MessagesQueueHandler(ctx context.Context, msgQueue chan 
 	}
 }
 
-// Close отключает MQTT клиент
+// Close отключает MQTT клиент, если соединение было установлено.
+// Безопасен для командера без клиента (например, при ошибке подключения).
 func (_comm *Commander) Close() {
 	if _comm.MqttClient != nil && _comm.MqttClient.IsConnected() {
 		_comm.MqttClient.Disconnect(250) // 250ms wait for clean disconnect

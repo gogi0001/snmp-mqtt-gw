@@ -1,3 +1,8 @@
+// Command erdv1 — ручная диагностика SNMP-агента: один Get() по нескольким
+// OID с выводом типа и значения. Адрес, community и список OID зашиты в код,
+// поэтому бинарник не для продакшена, а для разовой проверки устройства:
+//
+//	go run ./testing/erdv1
 package main
 
 import (
@@ -9,7 +14,9 @@ import (
 	"github.com/gosnmp/gosnmp"
 )
 
+// main опрашивает одно устройство и печатает полученные переменные.
 func main() {
+	// Параметры тестового агента; при проверке другого устройства меняются здесь.
 	snmpserver := &gosnmp.GoSNMP{
 		Target:    "192.0.2.10",
 		Port:      161,
@@ -18,7 +25,6 @@ func main() {
 		Timeout:   time.Duration(2) * time.Second,
 		Retries:   3,
 		Logger:    gosnmp.NewLogger(log.New(os.Stdout, "", 0)),
-		// MaxRepetitions: 10,
 	}
 
 	err := snmpserver.Connect()
@@ -26,31 +32,30 @@ func main() {
 		log.Fatalf("could not connect to server. err: %s", err)
 	}
 	log.Printf("socket ready to request")
+
+	// OID для опроса: закомментированные строки — остальные каналы того же устройства.
 	var oids []string
-	// oids = append(oids, "1.3.6.1.4.1.40418.2.4.4.1.0")
 	oids = append(oids, "1.3.6.1.4.1.40418.2.4.4.2.2.0")
 	oids = append(oids, "1.3.6.1.4.1.40418.2.4.4.2.4.0")
-	// oids = append(oids, "1.3.6.1.4.1.40418.2.4.4.2.6.0")
-	// oids = append(oids, "1.3.6.1.4.1.40418.2.4.4.2.8.0")
-	// oids = append(oids, "1.3.6.1.4.1.40418.2.4.4.2.10.0")
-	result, err := snmpserver.Get(oids) // Get() accepts up to g.MAX_OIDS
 
+	result, err := snmpserver.Get(oids) // Get() accepts up to g.MAX_OIDS
 	if err != nil {
-		// Отрабатываем ошибку запроса данных
 		log.Fatalf("request error: %s", err)
 	}
+
 	log.Println()
+
+	// Строки печатаются как есть, числа — через ToBigInt, чтобы покрыть
+	// Integer, Counter32, Gauge32, TimeTicks и прочие числовые типы.
 	for _, variable := range result.Variables {
 		var s string
 
 		switch variable.Type {
 		case gosnmp.OctetString:
-			// fmt.Fprintf(os.Stdout,"string: %s\n", string(variable.Value.([]byte)))
 			s = string(variable.Value.([]byte))
 		default:
 			s = fmt.Sprintf("%d", gosnmp.ToBigInt(variable.Value))
 		}
-		log.Printf("got variable %s\t= %s", variable.Name, s)
+		log.Printf("got variable %s	= %s", variable.Name, s)
 	}
-
 }

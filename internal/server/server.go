@@ -1,3 +1,10 @@
+// Package server — точка сборки демона: читает конфигурацию, поднимает
+// MQTT-клиент и по одному обработчику на каждое SNMP-устройство.
+//
+// Жизненный цикл: SIGINT/SIGTERM — штатная остановка (отмена контекстов,
+// ожидание горутин, отключение от брокера), SIGHUP — перечитывание конфига:
+// удалённые устройства останавливаются, новые запускаются, изменённые
+// перезапускаются, неизменные продолжают опрос без паузы.
 package server
 
 import (
@@ -20,13 +27,14 @@ import (
 )
 
 const (
-	MCORE_SMG_VER             string = "0.1.0"
-	MCORE_MQTT_CHANNEL_BUFFER int    = 10
-	MCORE_SNMP_MAX_RETRIES    int    = 3
+	MCORE_SMG_VER             string = "0.1.0" // версия в логе при старте
+	MCORE_MQTT_CHANNEL_BUFFER int    = 10      // буфер очереди устройство → MQTT
+	MCORE_SNMP_MAX_RETRIES    int    = 3       // ретраи Get() в gosnmp
 )
 
 // runningDevice — запущенный экземпляр устройства со своим контекстом,
-// чтобы его можно было остановить при перезагрузке конфигурации, не трогая остальные.
+// чтобы его можно было остановить при перезагрузке конфигурации, не трогая
+// остальные. done закрывается, когда Handler устройства вернулся.
 type runningDevice struct {
 	device *snmp.Device
 	config snmp.Configuration // конфигурация, с которой экземпляр запущен
@@ -40,19 +48,25 @@ func deviceConfigChanged(running, next *snmp.Configuration) bool {
 	return !reflect.DeepEqual(running, next)
 }
 
-// reloadManager управляет перезагрузкой конфигурации
+// reloadManager владеет всем состоянием демона: загруженной конфигурацией,
+// реестром работающих устройств, MQTT-клиентом и очередью сообщений.
+//
+// mu защищает configuration и devices; обработчики устройств его не берут,
+// поэтому замена конфигурации не блокирует опрос.
 type reloadManager struct {
 	mu            sync.RWMutex
-	configPath    string
-	configuration *config.Configuration
+	configPath    string                    // путь к JSON-конфигу, перечитывается по SIGHUP
+	configuration *config.Configuration     // текущая конфигурация
 	devices       map[string]*runningDevice // активные устройства по имени
 	commander     *mqtt.Commander
-	msgQueue      chan *message.Message
-	ctx           context.Context
+	msgQueue      chan *message.Message // общая очередь для всех устройств
+	ctx           context.Context       // родительский контекст всех горутин
 	cancel        context.CancelFunc
-	wg            sync.WaitGroup
+	wg            sync.WaitGroup // ждёт все горутины при остановке
 }
 
+// newReloadManager читает конфигурацию и создаёт менеджер, но ничего не
+// запускает: MQTT и устройства поднимает start().
 func newReloadManager(configPath string) (*reloadManager, error) {
 	configuration, err := config.NewConfiguration(configPath)
 	if err != nil {
@@ -71,6 +85,9 @@ func newReloadManager(configPath string) (*reloadManager, error) {
 	}, nil
 }
 
+// start поднимает MQTT-клиент, обработчик очереди и все устройства из
+// текущей конфигурации. Ошибка создания MQTT-клиента фатальна; ошибка
+// конфигурации отдельного устройства логируется, остальные стартуют.
 func (rm *reloadManager) start() error {
 	// Создаем MQTT commander
 	commander, err := mqtt.NewCommander(rm.ctx, &rm.configuration.Mqtt)
@@ -100,7 +117,12 @@ func (rm *reloadManager) start() error {
 	return nil
 }
 
-// startDevice запускает цикл опроса устройства. Вызывать с захваченным rm.mu.
+// startDevice регистрирует устройство и запускает его Handler в отдельной
+// горутине со своим контекстом. Вызывать с захваченным rm.mu: метод меняет
+// rm.devices.
+//
+// Горутина учитывается в rm.wg (остановка через shutdown) и закрывает
+// rd.done, по которому reload ждёт фактического завершения экземпляра.
 func (rm *reloadManager) startDevice(deviceConfig *snmp.Configuration) error {
 	device, err := snmp.NewDevice(deviceConfig)
 	if err != nil {
@@ -148,6 +170,16 @@ func (rm *reloadManager) stopDeviceLocked(name string) *runningDevice {
 	return rd
 }
 
+// reload перечитывает конфигурацию и приводит набор работающих устройств
+// в соответствие с ней. Если файл не читается, работающие устройства
+// остаются как есть.
+//
+// Три фазы:
+//  1. под rm.mu: заменить configuration, отменить контексты удалённых
+//     и изменившихся устройств, собрать список новых и перезапускаемых;
+//  2. вне блокировки: дождаться завершения старых экземпляров, чтобы одно
+//     устройство не опрашивалось двумя горутинами и не писало дважды в топик;
+//  3. под rm.mu: запустить новые и перезапускаемые устройства.
 func (rm *reloadManager) reload() error {
 	slog.Info("reloading configuration", "path", rm.configPath)
 
@@ -215,6 +247,9 @@ func (rm *reloadManager) reload() error {
 	return nil
 }
 
+// shutdown штатно останавливает демон: отменяет контексты (устройства и
+// обработчик очереди завершаются сами), ждёт все горутины и только после
+// этого отключается от брокера, чтобы последние сообщения успели уйти.
 func (rm *reloadManager) shutdown() {
 	slog.Info("shutting down")
 	rm.cancel() // отменяет контексты всех устройств и обработчика очереди
@@ -225,6 +260,14 @@ func (rm *reloadManager) shutdown() {
 	slog.Info("shutdown complete")
 }
 
+// Run — точка входа демона: разбирает флаги, включает логирование, поднимает
+// менеджер и обрабатывает сигналы до остановки.
+//
+// Флаги: -config (путь к JSON, по умолчанию config.json) и -debug (уровень
+// Debug в логах; то же самое можно включить полем "debug": true в конфиге).
+//
+// Коды возврата: 0 — штатная остановка по SIGINT/SIGTERM, 1 — не удалось
+// создать MQTT-клиент, 6 — конфигурация не прочитана (EXIT_NOTCONFIGURED).
 func Run() int {
 	configFile := flag.String("config", "config.json", "Config file location")
 	debug := flag.Bool("debug", false, "Enable debugging")
