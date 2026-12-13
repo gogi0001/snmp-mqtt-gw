@@ -22,12 +22,20 @@ const (
 	MCORE_SNMP_MAX_RETRIES    int    = 3
 )
 
+// runningDevice — запущенный экземпляр устройства со своим контекстом,
+// чтобы его можно было остановить при перезагрузке конфигурации, не трогая остальные.
+type runningDevice struct {
+	device *snmp.Device
+	cancel context.CancelFunc
+	done   chan struct{} // закрывается, когда Handler устройства завершился
+}
+
 // reloadManager управляет перезагрузкой конфигурации
 type reloadManager struct {
 	mu            sync.RWMutex
 	configPath    string
 	configuration *config.Configuration
-	devices       map[string]*snmp.Device // активные устройства по имени
+	devices       map[string]*runningDevice // активные устройства по имени
 	commander     *mqtt.Commander
 	msgQueue      chan *message.Message
 	ctx           context.Context
@@ -42,11 +50,11 @@ func newReloadManager(configPath string) (*reloadManager, error) {
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
-	
+
 	return &reloadManager{
 		configPath:    configPath,
 		configuration: configuration,
-		devices:       make(map[string]*snmp.Device),
+		devices:       make(map[string]*runningDevice),
 		msgQueue:      make(chan *message.Message, MCORE_MQTT_CHANNEL_BUFFER),
 		ctx:           ctx,
 		cancel:        cancel,
@@ -70,8 +78,9 @@ func (rm *reloadManager) start() error {
 
 	// Запускаем устройства
 	rm.mu.Lock()
-	for _, deviceConfig := range rm.configuration.Devices {
-		if err := rm.startDevice(&deviceConfig); err != nil {
+	for i := range rm.configuration.Devices {
+		deviceConfig := &rm.configuration.Devices[i]
+		if err := rm.startDevice(deviceConfig); err != nil {
 			fmt.Fprintf(os.Stderr, "Device %s configuration error: %s\n", deviceConfig.Name, err)
 			continue
 		}
@@ -81,70 +90,90 @@ func (rm *reloadManager) start() error {
 	return nil
 }
 
+// startDevice запускает цикл опроса устройства. Вызывать с захваченным rm.mu.
 func (rm *reloadManager) startDevice(deviceConfig *snmp.Configuration) error {
 	device, err := snmp.NewDevice(deviceConfig)
 	if err != nil {
 		return err
 	}
 
-	rm.wg.Add(1)
-	go func(d *snmp.Device) {
-		defer rm.wg.Done()
-		d.Handler(rm.ctx, rm.msgQueue)
-	}(device)
+	ctx, cancel := context.WithCancel(rm.ctx)
+	rd := &runningDevice{
+		device: device,
+		cancel: cancel,
+		done:   make(chan struct{}),
+	}
+	rm.devices[deviceConfig.Name] = rd
 
-	rm.devices[deviceConfig.Name] = device
+	rm.wg.Add(1)
+	go func() {
+		defer rm.wg.Done()
+		defer close(rd.done)
+		device.Handler(ctx, rm.msgQueue)
+	}()
+
 	fmt.Fprintf(os.Stdout, "Device %s started\n", deviceConfig.Name)
 	return nil
 }
 
-func (rm *reloadManager) stopDevice(name string) {
-	rm.mu.Lock()
-	if _, exists := rm.devices[name]; exists {
-		// Устройство остановится само при отмене контекста
-		delete(rm.devices, name)
-		fmt.Fprintf(os.Stdout, "Device %s marked for removal\n", name)
+// stopDeviceLocked отменяет контекст устройства и убирает его из реестра.
+// Вызывать с захваченным rm.mu; ожидание завершения — по возвращённому done,
+// уже без блокировки: прежний stopDevice брал rm.mu повторно и давал дедлок в reload.
+func (rm *reloadManager) stopDeviceLocked(name string) *runningDevice {
+	rd, exists := rm.devices[name]
+	if !exists {
+		return nil
 	}
-	rm.mu.Unlock()
+	delete(rm.devices, name)
+	rd.cancel()
+	fmt.Fprintf(os.Stdout, "Device %s stopping\n", name)
+	return rd
 }
 
 func (rm *reloadManager) reload() error {
 	fmt.Fprintf(os.Stdout, "Reloading configuration from %s\n", rm.configPath)
-	
+
 	// Загружаем новую конфигурацию
 	newConfig, err := config.NewConfiguration(rm.configPath)
 	if err != nil {
 		return fmt.Errorf("failed to reload configuration: %w", err)
 	}
 
-	rm.mu.Lock()
-	defer rm.mu.Unlock()
-
-	// Обновляем конфигурацию
-	rm.configuration = newConfig
-
 	// Собираем устройства из новой конфигурации
-	newDevices := make(map[string]bool)
+	newDevices := make(map[string]bool, len(newConfig.Devices))
 	for _, deviceConfig := range newConfig.Devices {
 		newDevices[deviceConfig.Name] = true
 	}
 
+	rm.mu.Lock()
+	rm.configuration = newConfig
+
 	// Останавливаем устройства, которых нет в новой конфигурации
+	var stopping []*runningDevice
 	for name := range rm.devices {
 		if !newDevices[name] {
-			rm.stopDevice(name)
+			if rd := rm.stopDeviceLocked(name); rd != nil {
+				stopping = append(stopping, rd)
+			}
 		}
 	}
 
 	// Запускаем новые устройства
-	for _, deviceConfig := range newConfig.Devices {
-		if _, exists := rm.devices[deviceConfig.Name]; !exists {
-			if err := rm.startDevice(&deviceConfig); err != nil {
-				fmt.Fprintf(os.Stderr, "Failed to start device %s: %s\n", deviceConfig.Name, err)
-			}
-		} else {
+	for i := range newConfig.Devices {
+		deviceConfig := &newConfig.Devices[i]
+		if _, exists := rm.devices[deviceConfig.Name]; exists {
 			fmt.Fprintf(os.Stdout, "Device %s already running\n", deviceConfig.Name)
+			continue
 		}
+		if err := rm.startDevice(deviceConfig); err != nil {
+			fmt.Fprintf(os.Stderr, "Failed to start device %s: %s\n", deviceConfig.Name, err)
+		}
+	}
+	rm.mu.Unlock()
+
+	// Дожидаемся остановки удалённых устройств вне блокировки.
+	for _, rd := range stopping {
+		<-rd.done
 	}
 
 	fmt.Fprintf(os.Stdout, "Configuration reloaded successfully\n")
@@ -153,7 +182,7 @@ func (rm *reloadManager) reload() error {
 
 func (rm *reloadManager) shutdown() {
 	fmt.Fprintf(os.Stdout, "Shutting down reload manager...\n")
-	rm.cancel()
+	rm.cancel() // отменяет контексты всех устройств и обработчика очереди
 	rm.wg.Wait()
 	if rm.commander != nil {
 		rm.commander.Close()
@@ -170,7 +199,7 @@ func Run() int {
 	}
 	flag.Parse()
 
-	fmt.Fprintf(os.Stdout, "Running with:\n	Configuration:	%s\n	Debug:	%t\n", *configFile, *debug)
+	fmt.Fprintf(os.Stdout, "Running with:\n\tConfiguration:\t%s\n\tDebug:\t%t\n", *configFile, *debug)
 	fmt.Fprintln(os.Stdout, "MCORE presents SNMP-MQTT-GW ver.", MCORE_SMG_VER)
 
 	// Создаем менеджер перезагрузки
@@ -211,6 +240,5 @@ func Run() int {
 		}
 	}
 
-	// Этот код никогда не выполнится, т.к. range по закрытому каналу завершит цикл
 	return 0
 }

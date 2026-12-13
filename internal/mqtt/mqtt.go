@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"sync/atomic"
 
 	mqtt "github.com/eclipse/paho.mqtt.golang"
 	"github.com/gogi0001/snmp-mqtt-gw/internal/message"
@@ -23,10 +24,16 @@ type Configuration struct {
 }
 
 type Commander struct {
-	Ready      bool
 	MqttClient mqtt.Client
 	BaseTopic  string
-	// MsgQueue   chan *message.Message
+	// ready читается из горутины обработчика очереди и пишется из колбэков
+	// paho (реконнект), поэтому только атомик, а не bool.
+	ready atomic.Bool
+}
+
+// IsReady сообщает, есть ли активное соединение с брокером.
+func (_comm *Commander) IsReady() bool {
+	return _comm.ready.Load()
 }
 
 func NewCommander(ctx context.Context, _conf *Configuration) (_commander *Commander, err error) {
@@ -41,14 +48,19 @@ func NewCommander(ctx context.Context, _conf *Configuration) (_commander *Comman
 		fmt.Fprintf(os.Stdout, "received message: %s from topic: %s\n", msg.Payload(), msg.Topic())
 	}
 
+	// Командер создаём до client.Connect(): OnConnect вызывается прямо из Connect(),
+	// и раньше установка Ready была закомментирована, потому что _commander == nil.
+	// Из-за этого после разрыва и авто-реконнекта шлюз молчал до перезапуска.
+	commander := &Commander{BaseTopic: _conf.BaseTopic}
+
 	opts := mqtt.NewClientOptions()
 	opts.OnConnect = func(client mqtt.Client) {
+		commander.ready.Store(true)
 		fmt.Fprintf(os.Stdout, "connected to broker\n")
-		// _commander.Ready = true
 	}
 	opts.OnConnectionLost = func(client mqtt.Client, err error) {
+		commander.ready.Store(false)
 		fmt.Fprintf(os.Stderr, "lost connection to broker: %s\n", err)
-		_commander.Ready = false
 	}
 	opts.AutoReconnect = true
 	opts.SetDefaultPublishHandler(messagePubHandler)
@@ -60,7 +72,7 @@ func NewCommander(ctx context.Context, _conf *Configuration) (_commander *Comman
 		opts.SetUsername(_conf.User)
 	}
 	if _conf.Password != "" {
-		fmt.Fprintf(os.Stdout, "\tpassword:\t%s\n", _conf.Password)
+		// Пароль в лог не пишем.
 		opts.SetPassword(_conf.Password)
 	}
 	if _conf.ClientID != "" {
@@ -70,18 +82,14 @@ func NewCommander(ctx context.Context, _conf *Configuration) (_commander *Comman
 
 	client := mqtt.NewClient(opts)
 	if token := client.Connect(); token.Wait() && token.Error() != nil {
-		err = fmt.Errorf("can't connect to broker %s. Reason: %s", _conf.Server, token.Error())
-		return
+		return nil, fmt.Errorf("can't connect to broker %s. Reason: %s", _conf.Server, token.Error())
 	}
 
-	_commander = &Commander{
-		MqttClient: client,
-		BaseTopic:  _conf.BaseTopic,
-		Ready:      true,
-	}
+	commander.MqttClient = client
+	commander.ready.Store(true)
 
 	fmt.Fprintf(os.Stdout, "mqtt client %s is ready\n", _conf.Server)
-	return
+	return commander, nil
 }
 
 func (_comm *Commander) MessagesQueueHandler(ctx context.Context, msgQueue chan *message.Message) {
@@ -91,23 +99,26 @@ func (_comm *Commander) MessagesQueueHandler(ctx context.Context, msgQueue chan 
 			fmt.Fprintf(os.Stdout, "MQTT message handler shutting down...\n")
 			return
 		case m := <-msgQueue:
-			if _comm.Ready {
-				topic := _comm.BaseTopic + "/" + m.Topic
-				token := _comm.MqttClient.Publish(topic, 0, false, m.Msg)
-				go func() {
-					select {
-					case <-token.Done():
-						if token.Error() != nil {
-							fmt.Fprintf(os.Stderr, "Failed to send to %s: %s\n", topic, token.Error())
-						} else {
-							fmt.Fprintf(os.Stdout, "Sent to %s ok\n", topic)
-						}
-					case <-ctx.Done():
-						// Контекст отменен, пропускаем ожидание подтверждения отправки
-						fmt.Fprintf(os.Stdout, "Message send cancelled due to shutdown\n")
-					}
-				}()
+			if !_comm.ready.Load() {
+				fmt.Fprintf(os.Stderr, "MQTT not connected, dropping message for topic %s\n", m.Topic)
+				continue
 			}
+
+			topic := _comm.BaseTopic + "/" + m.Topic
+			token := _comm.MqttClient.Publish(topic, 0, false, m.Msg)
+			go func() {
+				select {
+				case <-token.Done():
+					if token.Error() != nil {
+						fmt.Fprintf(os.Stderr, "Failed to send to %s: %s\n", topic, token.Error())
+					} else {
+						fmt.Fprintf(os.Stdout, "Sent to %s ok\n", topic)
+					}
+				case <-ctx.Done():
+					// Контекст отменен, пропускаем ожидание подтверждения отправки
+					fmt.Fprintf(os.Stdout, "Message send cancelled due to shutdown\n")
+				}
+			}()
 		}
 	}
 }
@@ -116,6 +127,7 @@ func (_comm *Commander) MessagesQueueHandler(ctx context.Context, msgQueue chan 
 func (_comm *Commander) Close() {
 	if _comm.MqttClient != nil && _comm.MqttClient.IsConnected() {
 		_comm.MqttClient.Disconnect(250) // 250ms wait for clean disconnect
+		_comm.ready.Store(false)
 		fmt.Fprintf(os.Stdout, "MQTT client disconnected\n")
 	}
 }

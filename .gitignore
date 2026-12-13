@@ -27,6 +27,11 @@ test_app.exe
 # Test configs
 test_config.json
 
+# Local configs with credentials
+config.json
+server/config.json
+erd-only-config.json
+
 # IDE files
 .vscode/
 .idea/
