@@ -19,3 +19,34 @@
 
 # Go workspace file
 go.work
+
+# Go binaries
+snmp-mqtt-gw.exe
+test_app.exe
+
+# Test configs
+test_config.json
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Build artifacts
+bin/
+dist/
+out/
+
+# Coverage
+coverage.html
+coverage.txt
+
+# Temp files
+tmp/
+temp/

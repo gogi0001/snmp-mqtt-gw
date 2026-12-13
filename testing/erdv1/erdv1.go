@@ -39,7 +39,7 @@ func main() {
 		// Отрабатываем ошибку запроса данных
 		log.Fatalf("request error: %s", err)
 	}
-	log.Println("\n\n")
+	log.Println()
 	for _, variable := range result.Variables {
 		var s string
 
