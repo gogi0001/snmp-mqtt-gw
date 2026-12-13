@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"reflect"
 	"sync"
 	"syscall"
 
@@ -26,8 +27,15 @@ const (
 // чтобы его можно было остановить при перезагрузке конфигурации, не трогая остальные.
 type runningDevice struct {
 	device *snmp.Device
+	config snmp.Configuration // конфигурация, с которой экземпляр запущен
 	cancel context.CancelFunc
 	done   chan struct{} // закрывается, когда Handler устройства завершился
+}
+
+// deviceConfigChanged сообщает, отличается ли конфигурация, с которой устройство
+// сейчас работает, от новой. Изменения требуют перезапуска экземпляра.
+func deviceConfigChanged(running, next *snmp.Configuration) bool {
+	return !reflect.DeepEqual(running, next)
 }
 
 // reloadManager управляет перезагрузкой конфигурации
@@ -100,6 +108,7 @@ func (rm *reloadManager) startDevice(deviceConfig *snmp.Configuration) error {
 	ctx, cancel := context.WithCancel(rm.ctx)
 	rd := &runningDevice{
 		device: device,
+		config: *deviceConfig,
 		cancel: cancel,
 		done:   make(chan struct{}),
 	}
@@ -140,29 +149,51 @@ func (rm *reloadManager) reload() error {
 	}
 
 	// Собираем устройства из новой конфигурации
-	newDevices := make(map[string]bool, len(newConfig.Devices))
-	for _, deviceConfig := range newConfig.Devices {
-		newDevices[deviceConfig.Name] = true
+	newDevices := make(map[string]*snmp.Configuration, len(newConfig.Devices))
+	for i := range newConfig.Devices {
+		newDevices[newConfig.Devices[i].Name] = &newConfig.Devices[i]
 	}
 
 	rm.mu.Lock()
 	rm.configuration = newConfig
 
-	// Останавливаем устройства, которых нет в новой конфигурации
+	// Останавливаем удалённые и изменившиеся устройства
 	var stopping []*runningDevice
-	for name := range rm.devices {
-		if !newDevices[name] {
-			if rd := rm.stopDeviceLocked(name); rd != nil {
-				stopping = append(stopping, rd)
+	for name, rd := range rm.devices {
+		newDeviceConfig, exists := newDevices[name]
+		switch {
+		case !exists:
+			fmt.Fprintf(os.Stdout, "Device %s removed from configuration\n", name)
+			if stopped := rm.stopDeviceLocked(name); stopped != nil {
+				stopping = append(stopping, stopped)
+			}
+		case deviceConfigChanged(&rd.config, newDeviceConfig):
+			fmt.Fprintf(os.Stdout, "Device %s configuration changed, restarting\n", name)
+			if stopped := rm.stopDeviceLocked(name); stopped != nil {
+				stopping = append(stopping, stopped)
 			}
 		}
 	}
 
-	// Запускаем новые устройства
+	// Новые и перезапускаемые устройства (изменившиеся уже убраны из реестра)
+	var starting []*snmp.Configuration
 	for i := range newConfig.Devices {
 		deviceConfig := &newConfig.Devices[i]
+		if _, exists := rm.devices[deviceConfig.Name]; !exists {
+			starting = append(starting, deviceConfig)
+		}
+	}
+	rm.mu.Unlock()
+
+	// Дожидаемся остановки старых экземпляров вне блокировки: иначе две горутины
+	// одновременно опрашивают одно устройство и публикуют в один топик.
+	for _, rd := range stopping {
+		<-rd.done
+	}
+
+	rm.mu.Lock()
+	for _, deviceConfig := range starting {
 		if _, exists := rm.devices[deviceConfig.Name]; exists {
-			fmt.Fprintf(os.Stdout, "Device %s already running\n", deviceConfig.Name)
 			continue
 		}
 		if err := rm.startDevice(deviceConfig); err != nil {
@@ -170,11 +201,6 @@ func (rm *reloadManager) reload() error {
 		}
 	}
 	rm.mu.Unlock()
-
-	// Дожидаемся остановки удалённых устройств вне блокировки.
-	for _, rd := range stopping {
-		<-rd.done
-	}
 
 	fmt.Fprintf(os.Stdout, "Configuration reloaded successfully\n")
 	return nil
